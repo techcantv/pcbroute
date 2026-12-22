@@ -54,19 +54,22 @@ Sx parse_sexpr(const std::string& t) {
             stack.back().kids.push_back(std::move(done));
             ++i; continue;
         }
+        // A token runs to the next blank or paren and may mix quoted and bare parts: KiCad writes pin references
+        // like A1-"J3-14" (quoted pad name) and "J1 Fencers"-6 (quoted reference). atom drops the quotes.
+        // A quote opens a string only at the token start or after '-': bare names may contain one (net key_").
         Sx a;
-        if (c == quote) {
-            size_t e = t.find(quote, i + 1);
-            if (e == std::string::npos) throw std::runtime_error("DSN: unterminated string");
-            a.atom = t.substr(i + 1, e - i - 1);
-            a.raw = t.substr(i, e - i + 1);
-            i = e + 1;
-        } else {
-            size_t s = i;
-            while (i < n && t[i] != ' ' && t[i] != '\t' && t[i] != '\n' && t[i] != '\r' && t[i] != '(' && t[i] != ')')
-                ++i;
-            a.atom = a.raw = t.substr(s, i - s);
+        size_t s = i;
+        while (i < n && t[i] != ' ' && t[i] != '\t' && t[i] != '\n' && t[i] != '\r' && t[i] != '(' && t[i] != ')') {
+            if (t[i] == quote && (i == s || t[i - 1] == '-')) {
+                size_t e = t.find(quote, i + 1);
+                if (e == std::string::npos) throw std::runtime_error("DSN: unterminated string");
+                a.atom += t.substr(i + 1, e - i - 1);
+                i = e + 1;
+            } else {
+                a.atom += t[i++];
+            }
         }
+        a.raw = t.substr(s, i - s);
         if (a.atom == "string_quote" && stack.back().kids.empty()) quote_next = true;
         stack.back().kids.push_back(std::move(a));
     }
