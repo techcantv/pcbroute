@@ -2940,19 +2940,22 @@ void write_ses(const Board& B, const std::vector<NetResult>& R, const std::strin
     if (!f) throw std::runtime_error("cannot write " + path);
     double k = B.resolution;
     auto I = [&](double v) { return (long long)std::llround(v * k); };
+    // layer names like "Top Layer" or "Inner1 (GND)" must be quoted, or KiCad's SES import rejects the file
+    std::vector<std::string> LQ;
+    for (auto& l : B.layers) LQ.push_back(l.find_first_of(" ()\"") != std::string::npos ? "\"" + l + "\"" : l);
     std::fprintf(f, "(session %s\n  (base_design %s)\n  (routes\n    (resolution um %g)\n", B.session_name.c_str(),
                  B.session_name.c_str(), k);
     std::fprintf(f, "    (parser\n      (host_cad \"pcbroute\")\n      (host_version \"0.1\")\n    )\n    (library_out\n");
     for (auto& v : B.vias) {
         std::fprintf(f, "      (padstack %s\n", v.raw.c_str());
-        for (auto& l : B.layers) std::fprintf(f, "        (shape (circle %s %lld 0 0))\n", l.c_str(), I(v.diameter));
+        for (auto& l : LQ) std::fprintf(f, "        (shape (circle %s %lld 0 0))\n", l.c_str(), I(v.diameter));
         std::fprintf(f, "        (attach off)\n      )\n");
     }
     std::fprintf(f, "    )\n    (network_out\n");
     for (auto& r : R) {
         std::fprintf(f, "      (net %s\n", B.nets[r.net].raw.c_str());
         for (auto& s : r.segs)
-            std::fprintf(f, "        (wire (path %s %lld %lld %lld %lld %lld))\n", B.layers[s.layer].c_str(), I(s.width),
+            std::fprintf(f, "        (wire (path %s %lld %lld %lld %lld %lld))\n", LQ[s.layer].c_str(), I(s.width),
                          I(s.a.x), I(s.a.y), I(s.b.x), I(s.b.y));
         for (auto& v : r.vias)
             std::fprintf(f, "        (via %s %lld %lld)\n", B.vias[v.type].raw.c_str(), I(v.at.x), I(v.at.y));
