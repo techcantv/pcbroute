@@ -31,6 +31,8 @@ struct ZoneRule {
 struct Keepout {
     int layer = -1;        // -1: every layer
     bool wires = true, vias = true;
+    double clr = 0;        // clearance other copper keeps from it (um): 0 for a rule area; a footprint image's keepout
+                           // (KiCad writes one for a bare hole and for a pad without a net) keeps the default class's
     Shape shape;
 };
 

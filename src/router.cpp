@@ -328,7 +328,7 @@ struct Router {
         for (auto& it : B.items)
             if (it.kind != Kind::Plane) sitems.push_back({it.net, it.layer, &it.shape, it.shape.box(), clr_of(it.net), false});
         for (auto& k : B.keepouts)
-            if (k.wires) sitems.push_back({-1, k.layer, &k.shape, k.shape.box(), 0, true});
+            if (k.wires) sitems.push_back({-1, k.layer, &k.shape, k.shape.box(), k.clr, true});
         for (auto& c : B.classes) maxclr = std::max(maxclr, c.clearance);
         sbox = Box{G.x0, G.y0, G.x0 + G.nx * G.s, G.y0 + G.ny * G.s};
         sbx = int((sbox.x1 - sbox.x0) / SBK) + 1;
@@ -360,7 +360,8 @@ struct Router {
                     const SItem& it = sitems[k];
                     if (it.layer >= 0 && it.layer != l) continue;
                     if (it.keepout) {
-                        if (it.box.overlaps(bb, 1) && shape_dist(cap, *it.sh) < 1) return false;  // as check_routes judges it
+                        double kn = it.clr > 0 ? it.clr + CLR_SAFETY : 1;  // as check_routes judges it
+                        if (it.box.overlaps(bb, kn) && shape_dist(cap, *it.sh) < kn) return false;
                         continue;
                     }
                     if (it.net == net && net >= 0) continue;
@@ -911,8 +912,8 @@ struct Router {
         for (auto& k : B.keepouts) {
             if (k.wires)
                 for (int l = 0; l < NL; ++l)
-                    if (k.layer < 0 || k.layer == l) raster(G, k.shape, rc.hw + mg(rc.hw), [&](uint32_t q) { rc.st[l][q] = BLOCK; });
-            if (k.vias) raster(G, k.shape, rc.vr + mg(rc.vr), [&](uint32_t q) { rc.vst[q] = BLOCK; });
+                    if (k.layer < 0 || k.layer == l) raster(G, k.shape, rc.hw + k.clr + mg(rc.hw + k.clr), [&](uint32_t q) { rc.st[l][q] = BLOCK; });
+            if (k.vias) raster(G, k.shape, rc.vr + k.clr + mg(rc.vr + k.clr), [&](uint32_t q) { rc.vst[q] = BLOCK; });
         }
     }
 
@@ -2659,7 +2660,7 @@ PourFill fill_pour(const Board& B, const Options& o, const Item& plane, const st
                         raster(g, Shape::circle(Z.g.center(i, j), Z.g.s * M_SQRT1_2), c, block);
         }
         for (auto& k : B.keepouts)
-            if (k.wires && (k.layer < 0 || k.layer == P->layer) && k.shape.box().overlaps(reach)) raster(g, k.shape, he, block);
+            if (k.wires && (k.layer < 0 || k.layer == P->layer) && k.shape.box().overlaps(reach)) raster(g, k.shape, he + k.clr, block);
         for (size_t c = 0; c < g.n(); ++c)
             if (in[c]) lab[c] = -1;
     }
@@ -2922,7 +2923,8 @@ int check_routes(const Board& B, const Options& o, const std::vector<NetResult>&
             bool via = a.layer < 0;
             if ((via && !ko.vias) || (!via && !ko.wires)) continue;
             if (!via && ko.layer >= 0 && ko.layer != a.layer) continue;
-            if (ko.shape.box().overlaps(a.box) && shape_dist(a.sh, ko.shape) < 1) { report("keepout", a); hit = true; }
+            double kn = ko.clr > 0 ? ko.clr - 1 : 1;
+            if (ko.shape.box().overlaps(a.box, kn) && shape_dist(a.sh, ko.shape) < kn) { report("keepout", a); hit = true; }
         }
         if (!hit && B.has_outline) {
             Shape edge = B.outline;

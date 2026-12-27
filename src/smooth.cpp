@@ -76,7 +76,8 @@ struct Index {
                 const Cu& c = cu[k];
                 if (c.layer >= 0 && c.layer != l) continue;
                 if (c.keepout) {
-                    if (c.box.overlaps(bb, 1) && shape_dist(cap, c.sh) < 1) { ok = false; return; }  // as check_routes judges it
+                    double kn = c.clr > 0 ? c.clr + CLR_SAFETY : 1;  // as check_routes judges it
+                    if (c.box.overlaps(bb, kn) && shape_dist(cap, c.sh) < kn) { ok = false; return; }
                     continue;
                 }
                 if (c.net == net && net >= 0) continue;
@@ -111,7 +112,7 @@ int smooth_routes(const Board& B, const Options& o, std::vector<NetResult>& R) {
     for (auto& it : B.items)
         if (it.kind != Kind::Plane) ix.add({it.net, it.layer, it.shape, it.shape.box(), ix.clr(it.net), false});
     for (auto& k : B.keepouts)
-        if (k.wires) ix.add({-1, k.layer, k.shape, k.shape.box(), 0, true});
+        if (k.wires) ix.add({-1, k.layer, k.shape, k.shape.box(), k.clr, true});
     std::vector<std::vector<int>> mine(R.size());
     for (size_t r = 0; r < R.size(); ++r) {
         for (auto& s : R[r].segs) {
@@ -209,6 +210,29 @@ int smooth_routes(const Board& B, const Options& o, std::vector<NetResult>& R) {
                     if (std::fabs(cross(u, v)) < 1e-6 * (norm(u) * norm(v) + 1) && dot(u, v) > 0) { q.back() = np[k]; continue; }
                 }
                 if (norm(np[k] - q.back()) > 1e-6) q.push_back(np[k]);
+            }
+            // a chain may join a pad of its net mid-way, by a bend inside the pad off its centre: the redrawn chain
+            // must still touch every pad of the net the staircase touched, else it keeps the staircase
+            std::vector<const Item*> pads;
+            Box cb;
+            for (P p : pts) cb.add(p);
+            for (auto& it : B.items)
+                if (it.net == N.net && it.kind == Kind::Pad && (it.layer < 0 || it.layer == l) &&
+                    it.shape.box().overlaps(cb, hw + 2))
+                    pads.push_back(&it);
+            auto touched = [&](const std::vector<P>& v) {
+                std::vector<char> t(pads.size(), 0);
+                for (size_t k = 1; k < v.size(); ++k) {
+                    Shape sh = Shape::path({v[k - 1], v[k]}, hw);
+                    for (size_t m = 0; m < pads.size(); ++m)
+                        if (!t[m] && shape_dist(sh, pads[m]->shape) <= 1) t[m] = 1;
+                }
+                return t;
+            };
+            if (!pads.empty()) {
+                auto was = touched(pts), now = touched(q);
+                for (size_t m = 0; m < pads.size(); ++m)
+                    if (was[m] && !now[m]) { q = pts; break; }
             }
             for (size_t k = 1; k < q.size(); ++k) out.push_back({l, q[k - 1], q[k], w});
         }

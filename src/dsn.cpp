@@ -291,6 +291,7 @@ Board read_dsn(const std::string& path, bool image_keepouts) {
                         K.shape = transformed(sl.shape, f);
                         K.wires = h != "via_keepout";
                         K.vias = h != "wire_keepout";
+                        K.clr = -1;  // the default class's clearance, set below once the classes are read
                         B.keepouts.push_back(K);
                     }
                 }
@@ -380,5 +381,20 @@ Board read_dsn(const std::string& path, bool image_keepouts) {
             }
         }
     }
+    // KiCad's DRC holds a bare hole or a pad without a net to the default netclass's clearance
+    double dclr = B.classes[0].clearance;
+    for (auto& c : B.classes)
+        if (c.name == "kicad_default") dclr = c.clearance;
+    // ...but a footprint's rule area (KiCad also lists it as a board keepout, with no clearance) is not a hole:
+    // copper may run up to it
+    auto same = [](const Box& a, const Box& b) {
+        return std::abs(a.x0 - b.x0) < 1 && std::abs(a.y0 - b.y0) < 1 && std::abs(a.x1 - b.x1) < 1 && std::abs(a.y1 - b.y1) < 1;
+    };
+    for (auto& k : B.keepouts)
+        if (k.clr < 0)
+            for (auto& r : B.keepouts)
+                if (r.clr == 0 && r.layer == k.layer && same(r.shape.box(), k.shape.box())) { k.clr = 0; break; }
+    for (auto& k : B.keepouts)
+        if (k.clr < 0) k.clr = dclr;
     return B;
 }

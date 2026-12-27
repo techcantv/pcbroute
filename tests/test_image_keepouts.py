@@ -119,6 +119,51 @@ class ImageKeepouts(unittest.TestCase):
         self.assertIn("0 unrouted", r["route"].stderr + r["route"].stdout)
         self.assertEqual(violations(r["eval"]), 0, r["eval"])
 
+    def test_route_keeps_the_class_clearance_from_a_hole(self):
+        # KiCad writes a bare hole, or a pad without a net, as an image keepout, and its DRC holds other copper to the
+        # default class's clearance from it (200 here): the track's edge must stay that far from the 3 mm hole
+        board = dsn([("P", "A1", 2000, 5000, "front", 0), ("P", "B1", 18000, 5000, "front", 0),
+                     ("M", "H1", 10000, 5000, "front", 0)])
+        with tempfile.TemporaryDirectory() as d:
+            p, s = os.path.join(d, "test.dsn"), os.path.join(d, "test.ses")
+            with open(p, "w") as f:
+                f.write(board)
+            r = subprocess.run([ROUTER, "-de", p, "-do", s, "-mt", "1"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(s) as f:
+                ses = f.read()
+        gap = 1e9
+        for w, *xy in re.findall(r"\(wire \(path \S+ (\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)\)\)", ses):
+            ax, ay, bx, by = (int(v) / 10 for v in xy)  # resolution um 10
+            # distance from the hole's centre to the segment, less the hole's radius and the track's half width
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((10000 - ax) * dx + (5000 - ay) * dy) / (dx * dx + dy * dy or 1)))
+            dist = ((ax + t * dx - 10000) ** 2 + (ay + t * dy - 5000) ** 2) ** 0.5
+            gap = min(gap, dist - 1500 - int(w) / 20)
+        self.assertGreaterEqual(gap, 199, ses)
+
+    def test_rule_area_keeps_no_clearance(self):
+        # a footprint's rule area comes twice: in the image and as a board keepout (KiCad's export). KiCad's DRC
+        # gives it no clearance, unlike a hole. Two walls of it, on both layers, leave a 400 um corridor: a 200 um
+        # track gets through only when copper may run right up to them (the SHT4x's notched keepout, where the
+        # default clearance made all four pads unreachable)
+        walls = [(-4000, -5000, 4000, -200), (-4000, 200, 4000, 5000)]
+        poly = lambda l, x0, y0, x1, y1, dx=0, dy=0: (f'(keepout "" (polygon {l} 0  {x0 + dx} {y0 + dy}  {x1 + dx} {y0 + dy}  '
+                                                       f'{x1 + dx} {y1 + dy}  {x0 + dx} {y1 + dy}))')
+        image = "    (image R " + " ".join(poly(l, *w) for w in walls for l in ("F.Cu", "B.Cu")) + ")\n"
+        board = dsn([("P", "A1", 2000, 5000, "front", 0), ("P", "B1", 18000, 5000, "front", 0),
+                     ("R", "U1", 10000, 5000, "front", 0)]).replace("    (padstack TH", image + "    (padstack TH")
+        end = "    (rule (width 200) (clearance 200))\n  )\n"
+        both = board.replace(end, end[:-4] + "".join("    " + poly(l, *w, 10000, 5000) + "\n" for w in walls
+                                                        for l in ("F.Cu", "B.Cu")) + "  )\n", 1)
+        self.assertNotEqual(both, board)
+        r = run(ROUTER, both)
+        self.assertIn("0 unrouted", r["route"].stderr + r["route"].stdout)
+        self.assertEqual(violations(r["eval"]), 0, r["eval"])
+        # the image's alone (no board keepout): taken as a hole, it keeps the class clearance and the corridor is shut
+        r = run(ROUTER, board)
+        self.assertNotIn(" 0 unrouted", r["route"].stderr + r["route"].stdout)
+
     @unittest.skipUnless(os.path.exists(OLD), "no pre-fix build (PCBROUTE_OLD)")
     def test_old_build_crosses_the_hole_and_eval_sees_it(self):
         board = dsn([("P", "A1", 2000, 5000, "front", 0), ("P", "B1", 18000, 5000, "front", 0),
