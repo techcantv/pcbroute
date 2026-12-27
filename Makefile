@@ -49,10 +49,16 @@ $(BD)/pcbroute: $(OBJ)
 $(BD)/%.o: src/%.cpp $(wildcard src/*.h src/*.inc) | $(BD)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
+# pcbroute-hard's search program (run by tools/pcbroute_hard.py). C++20; no contraction: every CPU gives the same routes
+HARD_CXXFLAGS ?= -O2 -march=native -std=c++20 -Wall -Wno-misleading-indentation
+hard: $(BD)/pcbroute $(BD)/pcbroute-hard
+$(BD)/pcbroute-hard: hard/hard.cpp | $(BD)
+	$(CXX) $(HARD_CXXFLAGS) -ffp-contract=off -o $@ $< -pthread
+
 $(BD):
 	mkdir -p $(BD)
 
 clean:
 	rm -rf $(BD)
 
-.PHONY: clean
+.PHONY: all hard clean

@@ -67,6 +67,36 @@ tracks and vias, drops outer-layer pours, and adds the board's edge clearance an
 python3 -I tools/make_dsn.py board.kicad_pcb board.dsn
 ```
 
+## pcbroute-hard (slower, more thorough)
+
+A second router for boards pcbroute doesn't finish. It fits the grid to the board's pads, repairs missing connections by
+moving other nets out of the way, then runs clean-up passes that take out vias and turns. If it leaves connections open,
+pcbroute itself has a go, then three bolder attempts follow, and the best result is kept.
+
+```bash
+make hard             # -> build/pcbroute and build/pcbroute-hard (g++ with C++20)
+python3 -I tools/make_dsn.py board.kicad_pcb board.dsn           # KiCad's Python
+python3 -I tools/hard_rules.py board.kicad_pcb board.rules.json  # KiCad's Python: rules the DSN leaves out
+python3 -I tools/pcbroute_hard.py -de board.dsn -do board.ses --rules board.rules.json --plane-mode refill
+```
+
+`--rules` is optional: it adds the pad clearances, holes, cut-outs, copper artwork and custom-rule areas that a DSN has no
+place for. The driver needs only Python's standard library; run `tools/pcbroute_hard.py`, not the binary, which reads a format
+of its own.
+
+On 300 open-source boards it was not tuned on, judged by KiCad's DRC (292 could be judged):
+
+| | pcbroute | pcbroute-hard |
+|---|---|---|
+| boards all wired, no errors | 157 | **236** |
+| connections missing | 447 | **168** |
+| DRC errors | 4,351 | **983** |
+| vias | 37,518 | **25,774** |
+| time | 1x | about 3x |
+
+"All wired" doesn't count pieces of a pour that the tracks cut apart. It isn't better on every board: two boards that were clean with
+pcbroute got one clearance error each. pcbroute-hard was also given the `--rules` file, which pcbroute can't read.
+
 ## Common options
 
 ```bash
@@ -112,6 +142,7 @@ to collect data for a net-difficulty model.
 ```bash
 python3 -I tests/test_plane_refill.py
 python3 -I tests/test_image_keepouts.py
+python3 -I tests/test_hard.py                             # pcbroute-hard; builds it with g++
 python3 -I tests/test_dsn_export.py                       # parts need KiCad's pcbnew module
 PCBROUTE_GPU=build-gpu/pcbroute python3 -I tests/test_gpu_gate.py   # skipped without a GPU build
 ```
