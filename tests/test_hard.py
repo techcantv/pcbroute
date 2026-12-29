@@ -111,6 +111,24 @@ class Routes(unittest.TestCase):
             self.assertEqual((x["open"], a.call_count), (0, 1))
             self.assertIn("(network_out", text)
 
+    def test_keepouts(self):
+        """A wall of keep-outs with a gap of 0.45 mm, for 0.2 mm track and 0.2 mm clearance: rule areas let the track through,
+        anything else (a hole) keeps the clearance and closes the gap."""
+        wall = "".join(f'(keepout "" (polygon signal 0 25000 {a} 26000 {a} 26000 {b} 25000 {b} 25000 {a}))' for a, b in ((-300, -9775), (-10225, -19700)))
+        d = os.path.join(self.dir, "k.dsn")
+        with open(d, "w") as f:
+            f.write(dsn().replace("(boundary", wall + " (boundary"))
+        um = dict(edges=[], art=[], areas=[], pads=[], min_clearance=0, edge_clearance=300, min_width=0, hole_clearance=250, hole_to_hole=250)
+        boxes = [[25000, -9775, 26000, -300], [25000, -19700, 26000, -10225]]
+        with mock.patch.dict(os.environ, self.env):
+            for areas, through in ((boxes, True), ([], False), (None, False)):          # None: rules of an older version
+                with tempfile.TemporaryDirectory() as work:
+                    r = rh.Run(d, um if areas is None else dict(um, keepouts=areas), extra=["-it", "40", "--patience", "8"], work=work)
+                    self.assertEqual(r.search((50.0, (0.0, 0.0)), "wall")["walled_links"] == 0, through, areas)
+            with tempfile.TemporaryDirectory() as work:          # one of the two a rule area: 2, the other as before: 1
+                r = rh.Run(d, dict(um, keepouts=boxes[:1]), work=work)
+                self.assertEqual(sorted(re.findall(r"(?m)^-1 (\d) (\d) 0\.0 1 4 25000", r.body)), [("1", "1"), ("2", "2")])
+
 
 if __name__ == "__main__":
     unittest.main()

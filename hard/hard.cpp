@@ -177,8 +177,9 @@ int main(int argc, char** argv) {
             for (size_t q = 0; q < N; ++q) if ((inA[q] || inA[size_t(L - 1) * N + q])) { if (!T0[k][q]) V[k][q] = M[q]; } }
         for (int k = 0; k < nc; ++k) for (int l = 0; l < L; ++l) for (size_t q = 0; q < N; ++q) if (inA[l * N + q]) { T[k][l][q] = -3; } else T[nc + k][l][q] = -2; }
     for (auto& t : keeps) for (int l = 0; l < L; ++l) if (t.layer < 0 || t.layer == l) {
-        if (t.kind) for (int k = 0; k < KK; ++k) stamp(T[k][l], t.sh, -1, w[k] / 2 + c[k]), edges(size_t(k) * L + l, t.sh, -1, w[k] / 2 + c[k]);
-        if (t.group) for (int k = 0; k < nc; ++k) stamp(V[k], t.sh, -1, vD[k] / 2 + cc[k] + 1);
+        // 2: a rule area, which copper may come up to; 1: anything else, a hole for one
+        if (t.kind) for (int k = 0; k < KK; ++k) { const float d = w[k] / 2 + (t.kind == 2 ? 1 : c[k]); stamp(T[k][l], t.sh, -1, d); edges(size_t(k) * L + l, t.sh, -1, d); }
+        if (t.group) for (int k = 0; k < nc; ++k) stamp(V[k], t.sh, -1, vD[k] / 2 + (t.group == 2 ? 0 : cc[k]) + 1);
     }
     for (auto& h : holes) for (int k = 0; k < nc; ++k) { const double R = (h.d + vH[k]) / 2 + h2h + 1; const int m = int(R / hh) + 1, hi = int(lround((h.x - X0) / hh)), hj = int(lround((h.y - Y0) / hh));   // no via there, whatever its net
         for (int j = max(0, hj - m); j <= min(NY - 1, hj + m); ++j) for (int i = max(0, hi - m); i <= min(NX - 1, hi + m); ++i) if (hypot(px(i) - h.x, py(j) - h.y) < R) V[k][size_t(j) * NX + i] = -2; }

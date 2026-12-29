@@ -1,7 +1,8 @@
 """The board rules KiCad's DSN export leaves out, for pcbroute-hard (pcbroute_hard.py --rules):
     python3 -I tools/hard_rules.py IN.kicad_pcb OUT.json     (a Python with pcbnew; the project files beside the board)
 um, DSN axes. pads: those that ask for more clearance than their class, or have a hole; edges: every board edge and
-cut-out; art: copper that is no pad, track or zone; areas: where the project's custom rules allow less clearance."""
+cut-out; art: copper that is no pad, track or zone; areas: where the project's custom rules allow less clearance;
+keepouts: the boxes of the rule areas, to which KiCad asks no clearance (to the holes among the DSN's keep-outs it does)."""
 import json
 import math
 import os
@@ -72,7 +73,12 @@ def rules(pcb):
         for g in P:
             for k in range(g.OutlineCount()):
                 o = g.Outline(k); areas.append(dict(outer="(layer outer)" in r, clearance=f(c), width=f(w) if w else 0, pts=[[um(o.CPoint(j).x), -um(o.CPoint(j).y)] for j in range(o.PointCount())]))
-    return dict(edges=edges, art=art, areas=areas, min_clearance=um(s.m_MinClearance), edge_clearance=um(s.m_CopperEdgeClearance), min_via=um(s.m_ViasMinSize), min_drill=um(s.m_MinThroughDrill), min_width=um(s.m_TrackMinWidth), hole_clearance=um(s.m_HoleClearance), hole_to_hole=um(s.m_HoleToHoleMin), pads=pads)
+    keepouts = []
+    for z in [*b.Zones(), *(z for f in b.GetFootprints() for z in f.Zones())]:
+        if z.GetIsRuleArea() and (z.GetDoNotAllowTracks() or z.GetDoNotAllowVias()):
+            for k in range(z.Outline().OutlineCount()):
+                q = z.Outline().Outline(k).BBox(); keepouts.append([um(q.GetLeft()), -um(q.GetBottom()), um(q.GetRight()), -um(q.GetTop())])
+    return dict(edges=edges, art=art, areas=areas, keepouts=keepouts, min_clearance=um(s.m_MinClearance), edge_clearance=um(s.m_CopperEdgeClearance), min_via=um(s.m_ViasMinSize), min_drill=um(s.m_MinThroughDrill), min_width=um(s.m_TrackMinWidth), hole_clearance=um(s.m_HoleClearance), hole_to_hole=um(s.m_HoleToHoleMin), pads=pads)
 
 
 def main():

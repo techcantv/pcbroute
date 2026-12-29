@@ -155,7 +155,13 @@ def board_input(b, edge, classes, R):
            for c, (v, mask) in zip(b["classes"], classes)]
     ln += [str(len(b["nets"]))] + [f"{n['cls']} {n['pins']}" for n in b["nets"]]
     body = [f"{3 if i['k'] == 'plane' else 0} {i['net']} {i['layer']} {i['group']} {item_shape(i)}" for i in items]
-    rest = [str(len(b["keepouts"]))] + [f"{k['layer']} {k['wires']} {k['vias']} {item_shape(k)}" for k in b["keepouts"]]
+    bare = [z for z in R.get("keepouts", ()) if z] if R else []
+
+    def forbids(k, what):          # 1: with the class's clearance (a hole), 2: a rule area, which copper may touch
+        z = box(k)
+        area = k["poly"] and not k["r"] and any(all(abs(u - v) < 10 for u, v in zip(z, q)) for q in bare)
+        return (2 if area else 1) if k[what] else 0
+    rest = [str(len(b["keepouts"]))] + [f"{k['layer']} {forbids(k, 'wires')} {forbids(k, 'vias')} {item_shape(k)}" for k in b["keepouts"]]
     rest += [shape(0.0, 1, ring(b["outline"]))]
     if R:
         own, boxes = [0.0] * len(items), []
